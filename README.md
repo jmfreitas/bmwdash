@@ -1,26 +1,23 @@
 # bmwdash
 
-A live dashboard for a **BMW E87 118d with the N47 diesel engine** (2007–2011), running in the browser and talking to the car through an ELM327 OBD-II adapter.
+A live dashboard for a **BMW E87 118d (N47)** and a **Nissan Qashqai J10 1.5 dCi (K9K)**, running in the browser and talking to the car through an ELM327 OBD-II adapter.
 
 **Open it:** https://jmfreitas.github.io/bmwdash/
 
 ## Which car
 
-Built and tuned for the **E87 118d · N47 (2.0 diesel)**. The header has a selector for:
+Pick your car in the selector at the top. Each car is a **profile**: how to address its modules, which modules to scan, and its engine-module DPF identifiers with their scales. Connection, standard OBD gauges, the chart, CSV and the Android app are shared.
 
-| Setting | Car | Notes |
-|---|---|---|
-| E87 118d · N47 | 2007–2011 | main target |
-| F20 118d · N47 | 2011–2015 | same engine, newer module list |
-| F20/F40 118d · B47 | 2015+ | standard OBD only; DPF identifiers must be found with the identifier sweep |
+- **BMW E87 118d · N47 (2.0 diesel), 2007–2011** — BMW D-CAN addressing (E-series from 03/2007). N47 DPF identifiers with scales estimated from real readings.
+- **Nissan Qashqai J10 1.5 dCi · K9K, 2007–2013** — ordinary diagnostic CAN ids (engine 7E0 → 7E8). Renault K9K DPF identifiers with Renault's own scales: soot mass, DPF Δ pressure, temperatures, successful/failed regenerations, distance since the last one, oil dilution, and the engine's *combustion mode*, which says directly when it is regenerating. Many early Euro 4 engines (K9K 282, 106 hp) have no DPF: **Check adapter** tells you whether yours reports one.
 
-Standard OBD gauges work on most cars, but the DPF and BMW module features assume a BMW with D-CAN (E-series from 03/2007 onwards).
+Standard OBD gauges work on most cars.
 
 ## What it shows
 
 - Speed and RPM gauges, a 60-second trend, and tiles for every sensor the car reports (coolant, boost, rail pressure, fuel rate, consumption…)
 - **DPF panel**: regeneration status, the signals behind it, soot and ash mass, back pressure and status changes over time
-- Standard OBD fault codes, and a BMW module scan with each module's own fault codes
+- Standard OBD fault codes, and a module scan with each module's own fault codes
 - **Expert panel**: adapter check, raw console (read-only requests only), identifier sweep
 - Trip log with CSV export, and copy buttons on every output box
 
@@ -62,7 +59,7 @@ The app sends adapter traffic over Wi-Fi even when mobile data is on, keeps the 
 
 ## Notes and safety
 
-- BMW module requests are limited to read services; anything that writes, codes or resets is blocked. The only write action is **Clear codes** for standard OBD, which asks first.
+- Module requests are limited to read services; anything that writes, codes or resets is blocked. The only write action is **Clear codes** for standard OBD, which asks first.
 - The N47 DPF identifiers come from community research; BMW doesn't publish their scaling, so those values are shown raw.
 - Don't operate the dashboard while driving.
 
