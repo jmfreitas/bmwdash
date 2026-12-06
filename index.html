@@ -24,6 +24,9 @@ button:disabled{opacity:.4;cursor:default}
 input,select{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font:13px ui-monospace,Menlo,Consolas,monospace;min-width:0}
 select{font-family:inherit}
 input:focus,select:focus{outline:none;border-color:var(--accent2)}
+.wifi{display:inline-flex}
+.wifi input{border-radius:8px 0 0 8px;border-right:0}
+.wifi button{border-radius:0 8px 8px 0}
 .pill{padding:4px 10px;border-radius:99px;background:var(--panel2);border:1px solid var(--line);font-size:12px;color:var(--dim)}
 .pill.on{color:var(--ok);border-color:#1f5c38}
 .pill.err{color:var(--bad);border-color:#5a2326}
@@ -42,6 +45,8 @@ main{max-width:1200px;margin:0 auto;padding:16px;display:grid;gap:16px}
 .tile .v{font-size:26px;font-weight:650;font-variant-numeric:tabular-nums;margin-top:4px}
 .tile .v small{font-size:13px;color:var(--dim);font-weight:400;margin-left:3px}
 .tile.na{opacity:.35}
+#dpfTiles .tile{background:var(--panel2)}
+.tile .sub{font-size:11px;color:var(--dim);margin-top:2px}
 .tile.warn .v{color:var(--warn)} .tile.bad .v{color:var(--bad)}
 canvas{width:100%;height:160px;display:block}
 .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
@@ -53,6 +58,8 @@ canvas{width:100%;height:160px;display:block}
 details summary{cursor:pointer;color:var(--dim)}
 .meta{color:var(--dim);font-size:12px}
 .legend{display:flex;gap:14px;font-size:12px;color:var(--dim)}
+.legend{flex-wrap:wrap}
+.legend b{font-weight:600;color:var(--text);font-variant-numeric:tabular-nums}
 .legend i{display:inline-block;width:10px;height:3px;margin-right:5px;vertical-align:middle}
 .ok{color:var(--ok)} .no{color:var(--bad)} .chg{color:var(--warn)}
 .tablewrap{overflow-x:auto}
@@ -96,6 +103,7 @@ details summary{cursor:pointer;color:var(--dim)}
   <span id="status" class="pill">Disconnected</span>
   <button id="btnBle" class="primary" title="For BLE / Bluetooth 4.0 adapters (Android, Mac, Windows Chrome)">Connect Bluetooth LE</button>
   <button id="btnSerial" title="For classic Bluetooth (paired, COM port) or USB adapters — desktop Chrome/Edge">Connect Serial / Classic BT</button>
+  <span class="wifi"><input id="wifiTarget" value="auto" title="Wi-Fi adapter address: auto, or e.g. 192.168.0.10:35000" style="width:120px"><button id="btnWifi" title="For Wi-Fi adapters — needs the bmwdash bridge running on this device">Connect Wi-Fi</button></span>
   <button id="btnDemo">Demo</button>
   <button id="btnStop" disabled>Disconnect</button>
 </header>
@@ -108,13 +116,20 @@ details summary{cursor:pointer;color:var(--dim)}
     <div class="card"><h3>Engine RPM</h3><div class="gauge" id="gRpm"></div></div>
   </section>
 
+  <section class="tiles" id="tilesMain"></section>
+
   <section class="card">
     <div class="row" style="justify-content:space-between">
       <h3 style="margin:0">DPF · particulate filter</h3>
-      <button id="btnDpfWatch" disabled>Watch BMW DPF values</button>
+      <div class="row"><button id="btnCal" disabled title="Engine OFF, ignition ON: sets the back-pressure scale so the reading equals barometric pressure">Calibrate (engine off)</button>
+      <button id="btnIdle" disabled title="Press when you know the car is NOT regenerating (e.g. right after a cold start). The page remembers this status value as normal.">Not regenerating now</button>
+      <button id="btnDpfWatch" disabled>Watch BMW DPF values</button></div>
     </div>
     <div class="regen"><span id="regenDot" class="dot"></span>
       <div><div id="regenTxt" class="regentxt">Unknown</div><div id="regenWhy" class="meta">Connect to see regeneration status.</div></div></div>
+    <div class="tiles" id="dpfTiles" style="margin:12px 0 4px"></div>
+    <div class="meta" id="dpfTilesHint"></div>
+    <div class="meta" style="margin:14px 0 0;text-transform:uppercase;letter-spacing:.08em;font-size:11px">Debug · signals behind the verdict</div>
     <div id="regenSignals" class="tablewrap"></div>
     <div id="regenEvents"></div>
     <details style="margin-top:10px"><summary>All BMW DPF values</summary><div id="dpfBmw" class="tablewrap"></div></details>
@@ -124,7 +139,8 @@ details summary{cursor:pointer;color:var(--dim)}
 
   <section class="card">
     <div class="row" style="justify-content:space-between"><h3 style="margin:0">Last 60 seconds</h3>
-      <div class="legend"><span><i style="background:var(--accent2)"></i>Speed</span><span><i style="background:var(--warn)"></i>RPM</span></div></div>
+      <div class="legend"><span><i style="background:var(--accent2)"></i>Speed <b id="lgS"></b></span><span><i style="background:var(--warn)"></i>RPM <b id="lgR"></b></span><span title="0–800 mbar above atmosphere"><i style="background:#ff4d4f"></i>Back pressure <b id="lgB"></b></span><span title="0–800 °C"><i style="background:#b37cff"></i>Exhaust temp <b id="lgE"></b></span></div></div>
+    <div class="meta" style="margin-top:6px">Chart scales: speed 0–200 km/h · RPM 0–5000 · back pressure 0–800 mbar above atmosphere · exhaust temperature 0–800 °C. Back pressure and the BMW temperature update every ~10 s while “Watch BMW DPF values” is on.</div>
     <canvas id="chart"></canvas>
   </section>
 
@@ -220,6 +236,8 @@ const EXTRA = [
   {k:'cons',lbl:'Consumption',u:'L/100km',d:1,pid:'5E'},
   {k:'batt',lbl:'Battery (adapter)',u:'V',d:1},
 ];
+const TILES_MAIN = ['coolant','oil','boost','rail','load','lph','cons','maf','map'];   // under the gauges
+const TILES_DPF  = ['dpfT','egt','dpfDp','exhP'];                                      // standard OBD DPF values, in the DPF panel
 const TILE_ORDER = ['coolant','oil','boost','rail','load','lph','cons','maf','map','dpfT','egt','dpfDp','exhP','iat','amb','ecuV','batt','fuel','throttle','timing','stft','ltft','baro'];
 
 // ---------- car profiles ----------
@@ -231,7 +249,21 @@ try{ const c=localStorage.getItem('obdCar'); if(c&&CARS[c]) $('car').value=c; }c
 $('car').onchange=()=>{ try{localStorage.setItem('obdCar',$('car').value)}catch(e){} resetBmwWatch(); };
 
 // N47 DDE measurement identifiers (community research, torque-bhp.com; scaling not published)
-const N47_DPF=[['05AA','Regeneration status','status'],['0404','Regeneration requested','request'],['03EA','Soot mass','soot'],['03E9','Ash mass'],['03EB','Distance since last regen','dist'],['0408','Time since last regen'],['0407','Successful regenerations','count'],['0434','Temperature before DPF'],['043C','DPF differential pressure','dp'],['043A','DPF differential pressure (measured)'],['0420','Exhaust back pressure before DPF','backp'],['0432','Absolute pressure before DPF'],['03F3','Average regen interval'],['0BA4','Remaining DPF life']];
+// Estimated scalings — BMW doesn't publish them; worked out from an E87 118d's readings (Nov 2026).
+// Back pressure: proportional scale from an engine-off reading (raw ↔ barometric pressure); recalibrate with the button.
+const BP_DEFAULT={raw:11108,hPa:1010,t:null};
+let bpCal=BP_DEFAULT; try{ const c=JSON.parse(localStorage.getItem('bpCal')||'null'); if(c&&c.raw>0&&c.hPa>0) bpCal=c; }catch(e){}
+const SCALES={
+  soot:{f:n=>n/100, u:'g', d:1},
+  dist:{f:n=>n/1000, u:'km', d:0},
+  km:  {f:n=>n, u:'km', d:0},
+  temp:{f:n=>n/10-273.15, u:'°C', d:0},
+  backp:{f:n=>n*bpCal.hPa/bpCal.raw-((state.baro>0?state.baro:101.3)*10), u:'mbar above atmosphere', d:0, sign:1},
+};
+const scaledVal=w=>w&&w.sc&&w.num!=null&&!w.err?SCALES[w.sc].f(w.num):null;
+function fmtScaled(w){ const v=scaledVal(w); if(v==null||isNaN(v)) return ''; const S=SCALES[w.sc];
+  return `≈ ${S.sign&&v>0?'+':''}${v.toLocaleString(undefined,{minimumFractionDigits:S.d,maximumFractionDigits:S.d})} ${S.u}`; }
+const N47_DPF=[['05AA','Regeneration status','status'],['0404','Regeneration requested','request'],['03EA','Soot mass','soot','soot'],['03E9','Ash mass'],['03EB','Distance since last regen','dist','dist'],['0408','Time since last regen'],['0407','Successful regenerations','count'],['0434','Temperature before DPF','temp','temp'],['043C','DPF differential pressure','dp'],['043A','DPF differential pressure (measured)'],['0420','Exhaust back pressure before DPF','backp','backp'],['0432','Absolute pressure before DPF'],['03F3','Average regen interval',null,'km'],['0BA4','Remaining DPF life']];
 
 const state = {}, stateTs = {}; const supported = new Set();
 let elm=null, running=false, isCan=true, recording=false, rec=[], hist=[], expert=false;
@@ -262,7 +294,31 @@ const gSpeed = makeGauge($('gSpeed'),240,12,'km/h');
 const gRpm = makeGauge($('gRpm'),6000,12,'rpm · ×1000 on dial',4500);
 
 const tileDefs = {}; Object.entries(PIDS).forEach(([p,d])=>d.lbl&&(tileDefs[d.k]={...d,pid:p})); EXTRA.forEach(e=>tileDefs[e.k]=e);
-$('tiles').innerHTML = TILE_ORDER.map(k=>`<div class="tile na" id="t_${k}"><div class="lbl">${tileDefs[k].lbl}</div><div class="v">—<small>${tileDefs[k].u}</small></div></div>`).join('');
+const tileHtml=(id,lbl,u)=>`<div class="tile na" id="t_${id}"><div class="lbl">${lbl}</div><div class="v">—<small>${u}</small></div></div>`;
+// DPF values read from the engine module (estimated units), shown first in the DPF panel
+const BMW_TILES=[
+  {id:'b_soot', lbl:'Soot mass',            u:'g',    find:w=>w.role==='soot'},
+  {id:'b_backp',lbl:'Back pressure',         u:'mbar', find:w=>w.role==='backp', sign:1, sub:'above atmosphere'},
+  {id:'b_temp', lbl:'Temp. before DPF',      u:'°C',   find:w=>w.role==='temp'},
+  {id:'b_dist', lbl:'Since last regen',      u:'km',   find:w=>w.role==='dist'},
+  {id:'b_avg',  lbl:'Avg regen interval',    u:'km',   find:w=>w.sc==='km'},
+];
+$('tilesMain').innerHTML = TILES_MAIN.map(k=>tileHtml(k,tileDefs[k].lbl,tileDefs[k].u)).join('');
+$('dpfTiles').innerHTML  = BMW_TILES.map(t=>tileHtml(t.id,t.lbl,t.u)).join('') + TILES_DPF.map(k=>tileHtml(k,tileDefs[k].lbl,tileDefs[k].u)).join('');
+$('tiles').innerHTML     = TILE_ORDER.filter(k=>!TILES_MAIN.includes(k)&&!TILES_DPF.includes(k)).map(k=>tileHtml(k,tileDefs[k].lbl,tileDefs[k].u)).join('');
+function setBmwTiles(){
+  const get=t=>bmw.list.find(t.find), dist=scaledVal(get(BMW_TILES[3])), avg=scaledVal(get(BMW_TILES[4]));
+  for(const t of BMW_TILES){
+    const el=$('t_'+t.id), w=get(t), v=scaledVal(w);
+    if(v==null||isNaN(v)){ el.className='tile na'; el.querySelector('.v').innerHTML=`—<small>${t.u}</small>`; el.title=w&&w.err?w.err:''; continue; }
+    let cls='tile', sub=t.sub||'';
+    if(t.id==='b_dist' && avg>0){ const r=dist/avg; cls+= r>3?' bad':r>1.5?' warn':''; sub=`${r.toFixed(1)}× the usual interval`; }
+    el.className=cls;
+    el.querySelector('.v').innerHTML=`${t.sign&&v>0?'+':''}${v.toLocaleString(undefined,{maximumFractionDigits:t.u==='g'?1:0})}<small>${t.u}</small>`+(sub?`<div class="sub">${sub}</div>`:'');
+    el.title=`raw ${w.num} · estimated scale`;
+  }
+  $('dpfTilesHint').textContent = !running ? '' : !bmw.list.length ? 'Press “Watch BMW DPF values” to fill these in from the engine module.' : '';
+}
 function setTile(k,v){
   const el=$('t_'+k), d=tileDefs[k]; if(!el) return;
   if(v==null||isNaN(v)){ el.classList.add('na'); el.querySelector('.v').innerHTML=`—<small>${d.u}</small>`; return; }
@@ -298,6 +354,36 @@ async function bleTransport(){
   dev.addEventListener('gattserverdisconnected',()=>{ if(running){ setStatus('Connection lost','err'); stop(); } });
   return t;
 }
+// Wi-Fi adapters speak raw TCP, which browsers can't open, so the bmwdash bridge (bmwdash_bridge.py /
+// bmwdash-bridge.bat) runs on this device and relays between a WebSocket and the adapter.
+const BRIDGE = new URLSearchParams(location.search).get('bridge') || (location.protocol.startsWith('http') && ['localhost','127.0.0.1'].includes(location.hostname) ? location.host : 'localhost:8765');
+function wifiTransport(){
+  const target=$('wifiTarget').value.trim()||'auto';
+  try{ localStorage.setItem('obdWifi',target); }catch(e){}
+  return new Promise((resolve,reject)=>{
+    let ws, opened=false, settled=false;
+    try{ ws=new WebSocket(`ws://${BRIDGE}/?target=${encodeURIComponent(target)}`); }catch(e){ return reject(e); }
+    const t={name:'Wi-Fi adapter', onData:null,
+      async write(s){ if(ws.readyState!==1) throw new Error('Wi-Fi connection closed'); ws.send(s); },
+      async close(){ try{ ws.close(); }catch(e){} }};
+    const fail=msg=>{ if(!settled){ settled=true; reject(new Error(msg)); try{ws.close()}catch(e){} } };
+    const to=setTimeout(()=>fail('No answer from the bridge'),60000);
+    ws.onopen=()=>{ opened=true; setStatus('Bridge found · looking for the adapter…'); };
+    ws.onmessage=e=>{ const d=e.data;
+      if(typeof d==='string' && d.charCodeAt(0)===1){ let m={}; try{ m=JSON.parse(d.slice(1)); }catch(_){}
+        if(m.event==='status') setStatus(m.msg);
+        else if(m.event==='connected'){ clearTimeout(to); settled=true; t.name='Wi-Fi '+m.target; log('·','bridge connected to '+m.target+' '+(m.banner||'')); resolve(t); }
+        else if(m.event==='error'){ clearTimeout(to); fail(m.msg); }
+        else if(m.event==='closed' && running){ setStatus('Adapter closed the connection','err'); stop(); }
+        return; }
+      t.onData&&t.onData(d); };
+    ws.onclose=()=>{ clearTimeout(to);
+      if(!settled) fail(opened?'The bridge closed the connection':`Bridge not running — start bmwdash-bridge on this device first (looked at ${BRIDGE})`);
+      else if(running){ setStatus('Wi-Fi connection lost','err'); stop(); } };
+  });
+}
+try{ const w=localStorage.getItem('obdWifi'); if(w) $('wifiTarget').value=w; }catch(e){}
+
 async function serialTransport(){
   const port = await navigator.serial.requestPort({allowedBluetoothServiceClassIds:['00001101-0000-1000-8000-00805f9b34fb']}).catch(()=>navigator.serial.requestPort());
   await port.open({baudRate:38400});
@@ -336,8 +422,8 @@ function demoTransport(){
     else if(q[0]===0x2C&&q[1]===0x10&&A==='12'){
       const sinceEnd=c>=130?c-130:c+110, k=hx(q[2])+hx(q[3]);
       const vals={'05AA':on?4:0,'0404':(on||c>30&&c<=40)?1:0,'03EA':Math.round((on?18-(c-40)/90*15:3+sinceEnd/150*15)*100),'03E9':2350,
-        '03EB':Math.round(sinceEnd*5),'0408':Math.round(sinceEnd*6),'0407':412+Math.floor(s/240)+(c>=130?1:0),
-        '0434':Math.round((v.dpfT+273.15)*10),'043C':Math.round(v.dp*100),'043A':Math.round(v.dp*100+7),'0420':Math.round((v.dp*1.3+2)*100),'0432':Math.round((101+v.dp*1.3+2)*10),'03F3':418,'0BA4':14888};
+        '03EB':Math.round(sinceEnd*900),'0408':Math.round(sinceEnd*6),'0407':412+Math.floor(s/240)+(c>=130?1:0),
+        '0434':Math.round((v.dpfT+273.15)*10),'043C':Math.round(v.dp*100),'043A':Math.round(v.dp*100+7),'0420':Math.round((1013+25+v.speed*1.8+(on?15:0))*11108/1010),'0432':Math.round((101+v.dp*1.3+2)*10),'03F3':418,'0BA4':14888};
       p = k in vals ? [0x6C,0x10,(vals[k]>>8)&255,vals[k]&255] : [0x7F,0x2C,0x31]; }
     else if(q[0]===0x2C) p=[0x7F,0x2C,0x11];
     else if(q[0]===0x22) p=[0x7F,0x22,0x11];
@@ -453,13 +539,23 @@ function derive(){
 function render(){
   gSpeed.set(state.speed); gRpm.set(state.rpm);
   TILE_ORDER.forEach(k=>setTile(k,state[k]));
-  const t=Date.now(); hist.push({t,s:state.speed||0,r:state.rpm||0}); hist=hist.filter(h=>t-h.t<60000);
+  const t=Date.now(), fin=v=>v!=null&&!isNaN(v);
+  // back pressure: BMW engine-module value (estimated mbar above atmosphere), else standard PID 73
+  const bpW=bmw.list.find(w=>w.role==='backp'), bpB=scaledVal(bpW);
+  const bp = fin(bpB) ? bpB : fin(state.exhP) ? (state.exhP-(state.baro>0?state.baro:101.3))*10 : null;
+  // exhaust temperature: standard PID 78 / 7C, else BMW temperature before DPF
+  const etB=scaledVal(bmw.list.find(w=>w.role==='temp'));
+  const et = fin(state.egt) ? state.egt : fin(state.dpfT) ? state.dpfT : fin(etB) ? etB : null;
+  hist.push({t,s:state.speed||0,r:state.rpm||0,bp,et}); hist=hist.filter(h=>t-h.t<60000);
+  $('lgS').textContent=fin(state.speed)?Math.round(state.speed)+' km/h':''; $('lgR').textContent=fin(state.rpm)?Math.round(state.rpm):'';
+  $('lgB').textContent=fin(bp)?(bp>0?'+':'')+Math.round(bp)+' mbar':''; $('lgE').textContent=fin(et)?Math.round(et)+' °C':'';
   drawChart(); updateRegen();
   if(recording){
     const st=bmw.list.find(w=>w.role==='status');
     rec.push({time:new Date(t).toISOString(),...Object.fromEntries(Object.entries(state).map(([k,v])=>[k,v==null||isNaN(v)?'':+v.toFixed(3)])),
       regen: regenNow===true?1:regenNow===false?0:'', regen_source: regenSrc, bmw_regen_status: st&&st.num!=null?st.num:'',
-      ...Object.fromEntries(bmw.list.map(w=>['bmw_'+w.label.toLowerCase().replace(/[^a-z0-9]+/g,'_'), w.num??'']))});
+      ...Object.fromEntries(bmw.list.map(w=>['bmw_'+w.label.toLowerCase().replace(/[^a-z0-9]+/g,'_'), w.num??''])),
+      ...Object.fromEntries(bmw.list.filter(w=>w.sc).map(w=>{ const v=scaledVal(w); return ['bmw_'+w.label.toLowerCase().replace(/[^a-z0-9]+/g,'_')+'_'+({g:'g',km:'km','°C':'c'}[SCALES[w.sc].u]||'mbar'), v==null||isNaN(v)?'':+v.toFixed(2)]; }))});
     $('recInfo').textContent=rec.length+' samples'; }
 }
 function drawChart(){
@@ -468,9 +564,10 @@ function drawChart(){
   const x=c.getContext('2d'); x.setTransform(dpr,0,0,dpr,0,0); x.clearRect(0,0,w,h);
   x.strokeStyle='#1f252d'; x.lineWidth=1; for(let i=1;i<4;i++){ x.beginPath(); x.moveTo(0,h*i/4); x.lineTo(w,h*i/4); x.stroke(); }
   const now=Date.now();
-  const line=(key,max,col)=>{ x.strokeStyle=col; x.lineWidth=2; x.beginPath();
-    hist.forEach((p,i)=>{ const px=w-(now-p.t)/60000*w, py=h-4-(p[key]/max)*(h-8); i?x.lineTo(px,py):x.moveTo(px,py); }); x.stroke(); };
-  line('s',200,'#4fa3ff'); line('r',5000,'#f5a623');
+  const line=(key,max,col)=>{ x.strokeStyle=col; x.lineWidth=2; x.beginPath(); let pen=false;
+    hist.forEach(p=>{ const v=p[key]; if(v==null||isNaN(v)){ pen=false; return; }   // gap where there's no reading
+      const px=w-(now-p.t)/60000*w, py=h-4-(Math.max(0,Math.min(max,v))/max)*(h-8); pen?x.lineTo(px,py):x.moveTo(px,py); pen=true; }); x.stroke(); };
+  line('s',200,'#4fa3ff'); line('r',5000,'#f5a623'); line('bp',800,'#ff4d4f'); line('et',800,'#b37cff');
 }
 
 // ---------- Standard DTCs ----------
@@ -674,7 +771,7 @@ async function rawSend(){
 // ---------- DPF: BMW value watch + regeneration indicator ----------
 const bmw={mode:null,list:[],justDone:0,detected:false};
 let watching=false, regenNow=null, hotSince=0;
-function n47List(){ return N47_DPF.map(([id,label,role])=>({label,role,req:[0x2C,0x10,parseInt(id.slice(0,2),16),parseInt(id.slice(2),16)]})); }
+function n47List(){ return N47_DPF.map(([id,label,role,sc])=>({label,role,sc,req:[0x2C,0x10,parseInt(id.slice(0,2),16),parseInt(id.slice(2),16)]})); }
 function resetBmwWatch(){ bmw.mode=null; bmw.list=[]; bmw.detected=false; renderWatch(); }
 async function readValue(w){
   const r=await uds(0x12,w.req);
@@ -706,18 +803,21 @@ function renderWatch(){
   if(bmw.mode==='b47'&&!bmw.list.length){ el.innerHTML='<div class="meta" style="margin-top:8px">B47 engine: BMW’s DPF identifiers for this engine aren’t public. Use the identifier sweep in the Expert panel, then “Watch these”, and look for values that change during a regeneration.</div>'; return; }
   if(!bmw.list.length){ el.innerHTML=''; return; }
   const allBad=bmw.list.every(w=>w.err);
-  el.innerHTML=`<table class="xt"><thead><tr><th>BMW value</th><th>Raw bytes</th><th>Number</th><th></th></tr></thead><tbody>${bmw.list.map(w=>
-    `<tr class="${w.changed?'changed':''}"><td>${esc(w.label)}</td><td class="code">${w.val?hexs(w.val):''}</td><td>${w.err?`<span class="meta">${esc(w.err)}</span>`:w.num??''}</td><td>${w.changed?'<span class="chg">changed</span>':''}</td></tr>`).join('')}</tbody></table>
-    <div class="meta" style="margin-top:6px">${allBad?'<span class="no">The engine module refused these identifiers — check the car selection at the top.</span> ':''}${bmw.mode==='n47'?'N47 identifiers from community research; BMW doesn’t publish the scaling, so values are raw. Watch how they move: soot mass should drop and the counters reset after a regeneration.':'Identifiers found by your sweep.'} Refreshes every 10 s; gauges pause briefly each time.</div>`;
+  el.innerHTML=`<table class="xt"><thead><tr><th>BMW value</th><th>Raw bytes</th><th>Number</th><th>Estimated</th><th></th></tr></thead><tbody>${bmw.list.map(w=>
+    `<tr class="${w.changed?'changed':''}"><td>${esc(w.label)}</td><td class="code">${w.val?hexs(w.val):''}</td><td>${w.err?`<span class="meta">${esc(w.err)}</span>`:w.num??''}</td><td>${esc(fmtScaled(w))}</td><td>${w.changed?'<span class="chg">changed</span>':''}</td></tr>`).join('')}</tbody></table>
+    <div class="meta" style="margin-top:6px">${allBad?'<span class="no">The engine module refused these identifiers — check the car selection at the top.</span> ':''}${bmw.mode==='n47'?'N47 identifiers from community research. BMW doesn’t publish the scaling: “Estimated” values use scales worked out from real readings (soot 0.01 g, distance in metres, temperature 0.1 K, back pressure calibrated against barometric pressure with the engine off). Watch how they move: soot mass should drop and the counters reset after a regeneration.':'Identifiers found by your sweep.'} Refreshes every 10 s; gauges pause briefly each time.</div>`;
 }
 // Every indicator considered, its value and its vote; the first signal (in priority order) with a vote decides.
 let regenSrc='', lastDecision, regenEvents=[];
+let idleVals=[]; try{ idleVals=JSON.parse(localStorage.getItem('dpfIdle')||'[]').filter(Number.isFinite); }catch(e){}
+function saveIdle(){ try{ localStorage.setItem('dpfIdle',JSON.stringify(idleVals)); }catch(e){} }
 const clock=t=>new Date(t).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit',second:'2-digit'});
 function ago(ts){ if(!ts) return '—'; const s=Math.max(0,Math.round((Date.now()-ts)/1000)); return s<60?s+' s ago':s<3600?Math.floor(s/60)+' min ago':Math.floor(s/3600)+' h ago'; }
 function updateRegen(){
+  setBmwTiles();
   const fin=v=>v!=null&&!isNaN(v), now=Date.now(), sig=[];
   const bw=r=>bmw.list.find(w=>w.role===r);
-  const bmwVal=w=>!w?(watching?'waiting for first read…':'not watching'):w.err?w.err:(w.num??'—');
+  const bmwVal=w=>!w?(watching?'waiting for first read…':'not watching'):w.err?w.err:w.num==null?'—':(w.sc&&fmtScaled(w)?`${fmtScaled(w)}  (raw ${w.num})`:w.num);
 
   // 1 · standard OBD aftertreatment status
   const v8 = state.regen8b===0||state.regen8b===1 ? !!state.regen8b : null;
@@ -725,27 +825,35 @@ function updateRegen(){
     val: !running?'—' : !supported.has('8B')?'not reported by this car' : v8===null?'no valid data' : v8?'1 (regenerating)':'0 (idle)', vote:v8, ts:stateTs.regen8b});
 
   // 2 · BMW engine-module regeneration status
-  const st=bw('status'), vb = st&&st.num!=null ? st.num!==0 : null;
-  sig.push({name:'BMW regeneration status', src:'DDE 2C 10 05 AA', rule:'0 = idle · other = regenerating', val:bmwVal(st), vote:vb, ts:st&&st.ts});
+  // The meaning of the status values isn't published, so the page learns which values are "normal" on this car
+  const st=bw('status'), sn = st&&st.num!=null ? st.num : null;
+  const vb = sn==null || !idleVals.length ? null : !idleVals.includes(sn);
+  $('btnIdle').disabled = sn==null || idleVals.includes(sn);
+  { const b=bw('backp'); $('btnCal').disabled = !(b && b.num>0 && !b.err && state.baro>0 && !(state.rpm>100)); }
+  sig.push({name:'BMW regeneration status', src:'DDE 2C 10 05 AA',
+    rule: idleVals.length ? `normal value${idleVals.length>1?'s':''} ${idleVals.join(', ')} (learnt) · anything else = regenerating · reset` : 'meaning not known yet — press “Not regenerating now” after a cold start',
+    val: sn==null ? bmwVal(st) : `${sn}  (0x${sn.toString(16).toUpperCase()} · bits ${sn.toString(2).padStart(8,'0').replace(/(\d{4})(?=\d)/g,'$1 ')})`,
+    vote:vb, ts:st&&st.ts, learn:1});
 
   // 3 · exhaust / DPF temperature
-  const tk=fin(state.dpfT)?'dpfT':fin(state.egt)?'egt':null, temp=tk?state[tk]:null;
+  const tk=fin(state.dpfT)?'dpfT':fin(state.egt)?'egt':null, bt=bw('temp'), btv=scaledVal(bt);
+  const useBt = !tk && btv!=null, temp = tk ? state[tk] : useBt ? btv : null;
   if(temp!=null){ if(temp>450){ if(!hotSince) hotSince=now; } else hotSince=0; }
   const hotFor=hotSince?(now-hotSince)/1000:0;
   const vt = temp==null ? null : hotFor>=20 ? true : temp<350 ? false : null;
-  sig.push({name:tk==='egt'?'Exhaust temperature':'DPF inlet temperature', src:tk==='egt'?'PID 78':'PID 7C', rule:'>450 °C for 20 s = regenerating · <350 °C = idle',
-    val: temp!=null ? `${Math.round(temp)} °C${hotSince?` · hot for ${Math.round(hotFor)} s`:temp>=350?' · undecided zone':''}` : !running?'—' : supported.has('7C')||supported.has('78')?'no valid data':'not reported by this car', vote:vt, ts:tk&&stateTs[tk]});
+  sig.push({name:useBt?'BMW temperature before DPF':tk==='egt'?'Exhaust temperature':'DPF inlet temperature', src:useBt?'DDE 2C 10 04 34':tk==='egt'?'PID 78':'PID 7C', rule:'>450 °C for 20 s = regenerating · <350 °C = idle',
+    val: temp!=null ? `${Math.round(temp)} °C${hotSince?` · hot for ${Math.round(hotFor)} s`:temp>=350?' · undecided zone':''}` : !running?'—' : supported.has('7C')||supported.has('78')?'no valid data':bmw.list.length?'waiting for BMW reading…':'not reported by this car — press “Watch BMW DPF values”', vote:vt, ts:useBt?bt.ts:tk&&stateTs[tk]});
 
   // context only (no vote)
   const rq=bw('request'), so=bw('soot'), di=bw('dist'), co=bw('count');
   if(rq) sig.push({name:'BMW regeneration requested', src:'DDE 2C 10 04 04', rule:'context', val:bmwVal(rq), vote:null, info:1, ts:rq.ts});
-  if(so) sig.push({name:'BMW soot mass (raw)', src:'DDE 2C 10 03 EA', rule:'drops during a regeneration', val:bmwVal(so)+(so.changed?' ·  changed':''), vote:null, info:1, ts:so.ts});
+  if(so) sig.push({name:'BMW soot mass', src:'DDE 2C 10 03 EA', rule:'drops during a regeneration', val:bmwVal(so)+(so.changed?' ·  changed':''), vote:null, info:1, ts:so.ts});
   const bp=bw('backp'), dpw=bw('dp');
-  if(bp) sig.push({name:'BMW exhaust back pressure (raw)', src:'DDE 2C 10 04 20', rule:'rises as the DPF fills', val:bmwVal(bp)+(bp.changed?' · changed':''), vote:null, info:1, ts:bp.ts});
+  if(bp) sig.push({name:'BMW exhaust back pressure', src:'DDE 2C 10 04 20', rule:`rises as the DPF fills · scale from ${bpCal.t?'your calibration of '+new Date(bpCal.t).toLocaleDateString():'an engine-off reading (11108 = 1010 hPa)'}`, val:bmwVal(bp)+(bp.changed?' · changed':''), vote:null, info:1, ts:bp.ts});
   if(dpw) sig.push({name:'BMW DPF Δ pressure (raw)', src:'DDE 2C 10 04 3C', rule:'rises as the DPF fills · drops after a regen', val:bmwVal(dpw)+(dpw.changed?' · changed':''), vote:null, info:1, ts:dpw.ts});
   if(fin(state.dpfDp)) sig.push({name:'DPF Δ pressure', src:'PID 7A', rule:'standard OBD', val:state.dpfDp.toFixed(2)+' kPa', vote:null, info:1, ts:stateTs.dpfDp});
   if(fin(state.exhP)) sig.push({name:'Exhaust back pressure', src:'PID 73', rule:'standard OBD', val:state.exhP.toFixed(2)+' kPa', vote:null, info:1, ts:stateTs.exhP});
-  if(di) sig.push({name:'BMW distance since last regen (raw)', src:'DDE 2C 10 03 EB', rule:'resets when one finishes', val:bmwVal(di), vote:null, info:1, ts:di.ts});
+  if(di) sig.push({name:'BMW distance since last regen', src:'DDE 2C 10 03 EB', rule:'resets when one finishes', val:bmwVal(di), vote:null, info:1, ts:di.ts});
   if(co) sig.push({name:'Last regeneration finished', src:'counter reset / count up', rule:'context', val:bmw.justDone?`${clock(bmw.justDone)} (${ago(bmw.justDone)})`:'not seen this session', vote:null, info:1, ts:co.ts});
 
   // decide
@@ -761,7 +869,7 @@ function updateRegen(){
 
   const voteTag=s=>s.info?'<span class="meta">info</span>':`<span class="vote ${s.vote===true?'on':s.vote===false?'off':'none'}">${s.vote===true?'regen':s.vote===false?'idle':'no vote'}</span>`;
   $('regenSignals').innerHTML = `<table class="xt"><thead><tr><th>Signal</th><th>Value</th><th>Says</th><th>Updated</th></tr></thead><tbody>${sig.map(s=>
-    `<tr class="${s.used?'used':''}${s.info?' dimrow-soft':''}"><td>${esc(s.name)}${s.used?'<span class="badge">← decides</span>':''}<div class="meta">${esc(s.src)} · ${esc(s.rule)}</div></td>
+    `<tr class="${s.used?'used':''}${s.info?' dimrow-soft':''}"><td>${esc(s.name)}${s.used?'<span class="badge">← decides</span>':''}<div class="meta">${esc(s.src)} · ${s.learn&&idleVals.length?esc(s.rule.replace(/ · reset$/,''))+' · <a href="#" class="resetIdle" style="color:var(--accent2)" onclick="return false">reset</a>':esc(s.rule)}</div></td>
      <td class="code" style="color:var(--text)">${esc(s.val)}</td><td>${voteTag(s)}${!s.info&&s.vote!==null&&s.vote!==on?' <span class="chg" title="disagrees with the decision">≠</span>':''}</td><td class="meta">${ago(s.ts)}</td></tr>`).join('')}</tbody></table>`;
 
   // event log of decision changes
@@ -807,9 +915,11 @@ async function start(make){
   }catch(e){ console.error(e); setStatus(e.message||String(e),'err'); if(elm) elm.tr.close(); elm=null; toggle(false); }
 }
 async function stop(){ running=false; setWatching(false); if(elm) await elm.tr.close(); elm=null; toggle(false); if(!$('status').classList.contains('err')) setStatus('Disconnected'); try{window._wl&&window._wl.release()}catch(e){} }
-function toggle(on){ ['btnBle','btnSerial','btnDemo'].forEach(b=>$(b).disabled=on); ['btnStop','btnDtc','btnClear','btnRec','btnDpfWatch',...XBTNS].forEach(b=>$(b).disabled=!on); $('btnWatchFound').disabled=!(on&&found.length); }
+function toggle(on){ ['btnBle','btnSerial','btnWifi','btnDemo'].forEach(b=>$(b).disabled=on); ['btnStop','btnDtc','btnClear','btnRec','btnDpfWatch',...XBTNS].forEach(b=>$(b).disabled=!on); $('btnWatchFound').disabled=!(on&&found.length); }
 
 $('btnBle').onclick=()=>{ if(!navigator.bluetooth) return setStatus('Web Bluetooth not available in this browser — use Chrome/Edge','err'); start(bleTransport); };
+$('btnWifi').onclick=()=>start(wifiTransport);
+$('wifiTarget').addEventListener('keydown',e=>{ if(e.key==='Enter'&&!$('btnWifi').disabled) $('btnWifi').click(); });
 $('btnSerial').onclick=()=>{ if(!navigator.serial) return setStatus('Web Serial not available — use desktop Chrome/Edge','err'); start(serialTransport); };
 $('btnDemo').onclick=()=>start(async()=>demoTransport());
 $('btnStop').onclick=stop;
@@ -819,8 +929,18 @@ $('btnClear').onclick=async()=>{ if(!confirm('Clear all standard fault codes and
 $('btnRec').onclick=()=>{ recording=!recording; $('btnRec').textContent=recording?'Stop recording':'Start recording'; $('btnCsv').disabled=!rec.length&&!recording; };
 $('btnCsv').onclick=()=>{ if(!rec.length) return; const keys=[...new Set(rec.flatMap(Object.keys))];
   const csv=[keys.join(','),...rec.map(r=>keys.map(k=>r[k]??'').join(','))].join('\n');
-  const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'})); a.download='obd-log-'+new Date().toISOString().slice(0,16).replace(/:/g,'')+'.csv'; a.click(); };
+  const name='obd-log-'+new Date().toISOString().slice(0,16).replace(/:/g,'')+'.csv';
+  if(window.BmwdashApp){ BmwdashApp.saveFile(name,csv); return; }      // Android app: saved to Downloads
+  const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'})); a.download=name; a.click(); };
 $('btnDpfWatch').onclick=()=>setWatching(!watching);
+$('btnCal').onclick=()=>{ const b=bmw.list.find(w=>w.role==='backp'); if(!b||!(b.num>0)||!(state.baro>0)) return;
+  if(state.rpm>100) return alert('Switch the engine off first (ignition on).');
+  if(!confirm(`Calibrate back pressure with the engine OFF?\n\nRaw ${b.num} will be taken as ${Math.round(state.baro*10)} hPa (current barometric pressure).`)) return;
+  bpCal={raw:b.num,hPa:state.baro*10,t:Date.now()}; try{ localStorage.setItem('bpCal',JSON.stringify(bpCal)); }catch(e){}
+  renderWatch(); updateRegen(); };
+$('btnIdle').onclick=()=>{ const st=bmw.list.find(w=>w.role==='status'); if(!st||st.num==null) return;
+  if(!idleVals.includes(st.num)) idleVals.push(st.num); saveIdle(); updateRegen(); };
+$('regenSignals').addEventListener('click',e=>{ if(e.target.classList.contains('resetIdle') && confirm('Forget the learnt normal status values?')){ idleVals=[]; saveIdle(); updateRegen(); } });
 $('btnCheck').onclick=()=>runExpert(checkAdapter);
 $('btnScan').onclick=()=>runExpert(scanModules);
 $('btnSend').onclick=()=>runExpert(rawSend);
@@ -828,6 +948,7 @@ $('btnSweep').onclick=()=>runExpert(sweep);
 $('xReq').addEventListener('keydown',e=>{ if(e.key==='Enter'&&!$('btnSend').disabled) $('btnSend').click(); });
 // ---------- Copy buttons ----------
 async function copyText(txt){
+  if(window.BmwdashApp){ try{ return BmwdashApp.copyText(txt); }catch(e){} }
   try{ await navigator.clipboard.writeText(txt); return true; }
   catch(e){ const ta=document.createElement('textarea'); ta.value=txt; ta.style.cssText='position:fixed;top:0;left:0;opacity:0';
     document.body.appendChild(ta); ta.focus(); ta.select(); let ok=false; try{ ok=document.execCommand('copy'); }catch(_){} ta.remove(); return ok; }
@@ -849,6 +970,7 @@ $('btnReport').onclick=async()=>{
   flash($('btnReport'), await copyText(txt));
 };
 
+if(window.BmwdashApp){ ['btnBle','btnSerial'].forEach(id=>$(id).style.display='none'); }
 addEventListener('resize',drawChart); drawChart();
 </script>
 </body>

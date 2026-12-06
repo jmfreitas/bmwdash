@@ -27,13 +27,38 @@ Standard OBD gauges work on most cars, but the DPF and BMW module features assum
 ## What you need
 
 - **An ELM327 adapter that really implements its commands.** BMW module access needs `ATSH`, `ATCAF0`, `ATCRA` and ideally `ATCEA`. Many cheap "v2.1" clones reply OK to these without doing them; ones built on a **PIC18F25K80** chip (v1.5) or a vLinker/OBDLink work. Use **Check adapter** to find out.
-- **Bluetooth or USB.** Wi-Fi adapters can't be used from a browser.
-- **A browser with Web Bluetooth / Web Serial:**
-  - Windows, Mac, Linux: Chrome or Edge. Pair a classic-Bluetooth adapter in system settings first, then use **Connect Serial / Classic BT**.
-  - Android: Chrome 137 or newer, same buttons.
-  - iPhone: not supported (Safari has no Bluetooth for web pages, and iOS blocks classic-Bluetooth serial adapters).
+- **A browser:** Chrome or Edge (Windows, Mac, Linux), or Chrome 137+ on Android. iPhone isn't supported.
 
 Try **Demo** first to see everything working with simulated data.
+
+### Bluetooth or USB adapters
+
+- Windows, Mac, Linux: pair a classic-Bluetooth adapter in system settings first, then use **Connect Serial / Classic BT**. Bluetooth LE adapters: **Connect Bluetooth LE**.
+- Android: same buttons (Chrome 137 or newer).
+
+### Wi-Fi adapters
+
+Browsers can't open the raw TCP connection Wi-Fi adapters use, so a small **bridge** runs on the same device and relays between the page and the adapter. It finds the adapter on the Wi-Fi network by itself, needs no internet, and only accepts connections from that device.
+
+1. Download this repository (Code → Download ZIP) while you still have internet, and unzip it.
+2. Plug the adapter in, turn the ignition on, and connect the laptop/phone to the adapter's Wi-Fi network (often called `WiFi_OBDII`, no password). If Windows warns "no internet", stay connected anyway.
+3. Start the bridge:
+   - **Windows** (nothing to install): double-click `bmwdash-bridge.bat` and keep its window open.
+   - **Mac / Linux / Windows with Python:** `python3 bmwdash_bridge.py`
+   - **Android:** install [Termux](https://f-droid.org/packages/com.termux/), run `pkg install python` once while online, then `python bmwdash_bridge.py` from the unzipped folder.
+4. Open `index.html` from the folder (or `http://localhost:8765/`, which the bridge also serves) and press **Connect Wi-Fi**.
+
+Leave the address box on `auto`, or type the adapter's address if you know it (most use `192.168.0.10:35000`). Both bridges accept `--adapter` / `-Adapter` to fix the address and `--port` / `-Port` to change the local port (default 8765).
+
+### Android app (Wi-Fi adapters)
+
+The easiest way on an Android phone: an app with the dashboard and the Wi-Fi bridge built in. Nothing else to install, and it works without internet.
+
+1. On the phone, open **[Releases → android-latest](https://github.com/jmfreitas/bmwdash/releases/tag/android-latest)**, download `bmwdash.apk` and open it. Allow your browser to install apps when Android asks. New versions install over the old one.
+2. In the car: plug the adapter in, turn the ignition on, connect the phone to the adapter's Wi-Fi (answer "keep connection" if Android warns there's no internet).
+3. Open **bmwdash** and press **Connect Wi-Fi**.
+
+The app sends adapter traffic over Wi-Fi even when mobile data is on, keeps the screen on, saves trip logs (CSV) to Downloads, and fetches newer dashboard versions from GitHub Pages when the phone has internet. Bluetooth adapters aren't supported in the app; use Chrome for those.
 
 ## Notes and safety
 
@@ -43,7 +68,7 @@ Try **Demo** first to see everything working with simulated data.
 
 ## Development
 
-Everything lives in a single file, `index.html`, with no build step. Pushing to `main` publishes it to GitHub Pages via `.github/workflows/pages.yml`.
+The dashboard is a single file, `index.html`, with no build step. The Wi-Fi bridge comes in two equivalent versions: `bmwdash_bridge.py` (Python 3.8+, standard library only) and `bmwdash-bridge.ps1` (built-in Windows PowerShell, started by `bmwdash-bridge.bat`). Pushing to `main` publishes it to GitHub Pages via `.github/workflows/pages.yml`, and builds the Android app via `.github/workflows/android.yml` (published as the `android-latest` release). The app lives in `android/`: a WebView plus `BridgeServer.java`, the same bridge in Java; it packs the repository's `index.html` at build time.
 
 ## License
 
