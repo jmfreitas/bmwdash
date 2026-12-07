@@ -180,9 +180,9 @@ details summary{cursor:pointer;color:var(--dim)}
     </div>
     <div class="meta" style="margin-top:6px" id="xHelp">Leave Module empty to send a plain AT or OBD command. Allowed module requests: 22, 21, 1A (read data), 19, 18 (read faults), 2C 10 (BMW measurement read), 3E.</div>
     <div id="xout"></div>
-    <details style="margin-top:14px"><summary>Identifier sweep (find readable values on engines without known identifiers)</summary>
+    <details style="margin-top:14px"><summary>Identifier sweep (find readable values on engines without known identifiers · 2 hex digits = service 21, 4 = service 22)</summary>
       <div class="row" style="margin-top:10px">
-        <span class="meta">Read engine identifiers 22</span>
+        <span class="meta">Read engine identifiers</span>
         <input id="swFrom" value="4000" style="width:80px"><span class="meta">to</span><input id="swTo" value="40FF" style="width:80px">
         <button id="btnSweep" disabled>Sweep</button>
         <button id="btnWatchFound" disabled>Watch these</button>
@@ -325,12 +325,12 @@ const CARS = {
   j10:{ title:'Qashqai OBD Dash', brand:'Nissan', ecuName:'ECM', search:'Nissan Qashqai 1.5 dCi', addr:'std', ecu:0x7E0, mods:MOD_J10, csv:'ecm',
     dpf:K9K_DPF, req:id=>[0x22,parseInt(id.slice(0,2),16),parseInt(id.slice(2),16)], tiles:T_J10, modes:K9K_MODES, regenModes:[2,3,4],
     derived:[{label:'Distance since last regen',role:'dist',sc:'km',calc:g=>g('odo')!=null&&g('lastKm')!=null&&g('lastKm')>0?g('odo')-g('lastKm'):null}],
-    probes:[[0x3E,0x00],[0x1A,0x80],[0x10,0x81]], sweep:['2400','24FF'],
+    probes:[[0x3E,0x00],[0x1A,0x80],[0x10,0x81]], sweep:['01','FF'], session:[0x10,0xC0],
     xTitle:'Expert · Nissan direct access (read-only)', xIntro:'Talks to individual modules on their own diagnostic CAN ids (engine 7E0 → 7E8). Only read requests are allowed. Live gauges pause while these run.',
-    xHelp:'Leave Module empty to send a plain AT or OBD command. Module is the request id, e.g. 7E0 (engine), 740 (ABS). Allowed module requests: 22, 21, 1A (read data), 19, 18 (read faults), 3E.',
-    xPh:'Module, e.g. 7E0', xReqPh:'Request, e.g. 22 24 2C or ATRV',
+    xHelp:'Leave Module empty to send a plain AT or OBD command. Module is the request id, e.g. 7E0 (engine), 740 (ABS). Allowed module requests: 22, 21, 1A (read data), 19, 18, 17 (read faults), 3E. A diagnostic session (10 C0) is opened automatically when a module asks for one.',
+    xPh:'Module, e.g. 7E0', xReqPh:'Request, e.g. 21 01 or ATRV',
     dpfNote:'Renault K9K identifiers from community CAN logs of a Qashqai J10 (parameter codes in brackets). Scales are Renault’s: soot 0.01 g, temperatures 0.1 K, pressures in mbar with a 0x8000 offset. “Since last regen” = engine-module odometer − odometer at the last successful regeneration.',
-    refused:'The engine module refused the DPF identifiers. On a Qashqai 1.5 dCi this usually means the engine has no DPF (K9K 282, 106 hp, Euro 4 — only an oxidation catalyst). Check “Check adapter” for the verdict.' },
+    refused:'The engine module refused these identifiers. If it says “service not supported”, it is an older KWP2000 engine module (Euro 4 era) that gives its data in “21 xx” blocks instead — run “Check adapter” to list them. If it says “unknown identifier”, the engine most likely has no DPF.' },
 };
 const ecuReq = id=>P().req(id);
 const fmtAddr = a=>a>0xFF?a.toString(16).toUpperCase():hx(a);
@@ -512,13 +512,18 @@ function demoTransport(){
     for(let i=5,sq=1;i<p.length;i+=6,sq++) dPend.push(id+H([0x20|(sq&15),...p.slice(i,i+6)]));
     return id+H([0x10|(p.length>>8),p.length&255,...p.slice(0,5)]); };
   // Simulated Nissan Qashqai J10 1.5 dCi (K9K with DPF) on ordinary diagnostic ids, KWP-style fault reads
-  const NIS={'7E0':[],'740':[[0x51,0x30,0x08]],'745':[],'743':[],'752':[]};
+  const nSes={}, NIS={'7E0':[],'740':[[0x51,0x30,0x08]],'745':[],'743':[],'752':[]};
   const demoNis=(tx,q)=>{ const rx=rxOf(parseInt(tx,16)).toString(16).toUpperCase(), s=secs(), c=s%240, on=regenOn(), v=sim(); let p;
     const sinceEnd=c>=130?c-130:c+110, lastEnd=s-sinceEnd, odo=n=>187400+Math.floor(n/2);
-    if(q[0]===0x3E) p=[0x7E,0];
-    else if(q[0]===0x1A||q[0]===0x10) p=[0x7F,q[0],0x12];
-    else if(q[0]===0x19) p=[0x7F,0x19,0x11];
-    else if(q[0]===0x18) p=[0x58,NIS[tx].length,...NIS[tx].flat()];
+    const inSes=nSes[tx]&&s-nSes[tx]<5;                          // like the real car: some services need 10 C0 first
+    if(q[0]===0x10&&q[1]===0xC0){ nSes[tx]=s; p=[0x50,0xC0]; }
+    else if(q[0]===0x10) p=[0x50,q[1]];
+    else if(q[0]===0x3E) p=inSes?[0x7E]:[0x7F,0x3E,0x80];
+    else if(q[0]===0x1A) p=[0x7F,q[0],0x12];
+    else if(q[0]===0x19||q[0]===0x18) p=[0x7F,q[0],0x11];
+    else if(q[0]===0x17) p=inSes?[0x57,NIS[tx].length,...NIS[tx].flat()]:[0x7F,0x17,0x80];
+    else if(q[0]===0x21&&tx==='7E0') p=!inSes?[0x7F,0x21,0x80]:q[1]===0x80?[0x61,0x80,...[...'8200911560 SID301'].map(ch=>ch.charCodeAt(0))]
+      :[0x01,0x02,0x03,0xA0].includes(q[1])?[0x61,q[1],...Array.from({length:q[1]===0xA0?4:14},(_,i)=>(q[1]*17+i*31+Math.round(v.rpm/50))&255)]:[0x7F,0x21,0x12];
     else if(q[0]===0x22&&tx==='7E0'){ const k=hx(q[1])+hx(q[2]), B2=n=>[(n>>8)&255,n&255], B3=n=>[(n>>16)&255,(n>>8)&255,n&255];
       const soot=on?24-(c-40)/90*20:4+sinceEnd/110*20, T=x=>B2(Math.round((x+273.15)*10));
       const vals={'2055':[on?(c<48?2:c>120?4:3):1],'2056':[on?3:1],'246D':[(on||c>30&&c<=40)?1:0],'242C':B2(Math.round(soot*100)),'24A5':B2(412),
@@ -686,8 +691,8 @@ async function readDtcs(){
 }
 
 // ---------- BMW direct access (read-only) ----------
-const READ_SERVICES={0x22:'read data',0x21:'read local data',0x1A:'read ECU id',0x19:'read faults',0x18:'read faults (E-series)',0x2C:'BMW measurement read',0x3E:'tester present'};
-const NRC={0x10:'general reject',0x11:'service not supported',0x12:'sub-function not supported',0x13:'wrong length',0x22:'conditions not correct',0x31:'unknown identifier',0x33:'security access denied',0x7E:'not supported in this session',0x7F:'not supported in this session'};
+const READ_SERVICES={0x22:'read data',0x21:'read local data',0x1A:'read ECU id',0x19:'read faults',0x18:'read faults (E-series)',0x17:'read faults (KWP2000)',0x2C:'BMW measurement read',0x3E:'tester present'};
+const NRC={0x10:'general reject',0x11:'service not supported',0x12:'sub-function not supported',0x13:'wrong length',0x22:'conditions not correct',0x31:'unknown identifier',0x33:'security access denied',0x7E:'not supported in this session',0x7F:'not supported in this session',0x80:'needs a diagnostic session'};
 const nrc=p=>'refused: '+(NRC[p[2]]||'code 0x'+hx(p[2]));
 function xout(html){ const o=$('xout'); o.innerHTML+=html+'\n'; o.scrollTop=o.scrollHeight; }
 
@@ -739,13 +744,22 @@ async function udsStd(tx,req){
     const fc=!/\?/.test(await elm.send('ATFCSH'+T)) && !/\?/.test(await elm.send('ATFCSD300000')) && !/\?/.test(await elm.send('ATFCSM1')); lastFc=lastFc||fc;
     lastSh=T; }
   if(lastCra!==R){ await elm.send('ATCRA'+R); lastCra=R; }
-  for(let tries=0; tries<3; tries++){
-    const raw=await elm.send(req.map(hx).join(''),5000), s=isoTp();
-    raw.toUpperCase().split(/[\r\n]+/).map(l=>l.replace(/\s/g,'')).filter(l=>l.startsWith(R)&&l.length>3).forEach(l=>s.feed(bytesOf(l.slice(3))));
-    const r=s.result(); if(!r||!r.pending) return r; await sleep(300);     // "busy, wait" (7F xx 78): ask again
+  const once=async q=>{ for(let tries=0; tries<3; tries++){
+      const raw=await elm.send(q.map(hx).join(''),5000), s=isoTp();
+      raw.toUpperCase().split(/[\r\n]+/).map(l=>l.replace(/\s/g,'')).filter(l=>l.startsWith(R)&&l.length>3).forEach(l=>s.feed(bytesOf(l.slice(3))));
+      const r=s.result(); if(!r||!r.pending) return r; await sleep(300);     // "busy, wait" (7F xx 78): ask again
+    } return {p:null,pending:true}; };
+  let r=await once(req);
+  // 7F xx 80/7E/7F: the module wants a diagnostic session first (older Nissan/Renault KWP2000 modules).
+  // Open the profile's read session (Nissan/Renault 10 C0) and ask again; it times out by itself after a few seconds idle.
+  const ses=P().session;
+  if(ses && req[0]!==0x10 && r&&r.p&&r.p[0]===0x7F&&[0x80,0x7E,0x7F].includes(r.p[2])){
+    const o=await once(ses); sessionLog[T]=o&&o.p?hexs(o.p):'no reply';
+    if(o&&o.p&&o.p[0]===0x50) r=await once(req);
   }
-  return {p:null,pending:true};
+  return r;
 }
+const sessionLog={};
 
 // One module request/response (BMW addressing, or the profile's own)
 async function uds(addr,req){
@@ -868,19 +882,31 @@ async function checkStd(h0,h1){
     const d=r.p.slice(q.length); if(d.length>6) multi=!r.partial;
     xout(`<span class="ok">✓</span> ${hexs(q)} (${what}): ${esc(asc(d))}  <span class="meta">${hexs(d.slice(0,24))}${d.length>24?' …':''}</span>${r.partial?' <span class="no">(incomplete)</span>':''}`);
   }
+  if(sessionLog[E]) xout(`– The module asked for a diagnostic session; ${hexs(p.session)} → ${esc(sessionLog[E])}${/^50/.test(sessionLog[E])?' <span class="ok">(opened)</span>':' <span class="no">(refused)</span>'}`);
   xout(`\n<b>DPF</b>`);
-  const ans={};
+  const ans={}, nrcs=[];
   for(const id of ['2055','242C','2443','2481','24A9']){
     const w=p.dpf.find(x=>x[0]===id), r=await uds(p.ecu,p.req(id)), lbl=w?w[1]:id;
     if(r&&r.p&&r.p[0]===0x62){ const v=r.p.slice(3), n=v.reduce((a,b)=>a*256+b,0); ans[id]=n;
       const fake={sc:w&&w[3],num:n}; xout(`<span class="ok">✓</span> 22 ${id.slice(0,2)} ${id.slice(2)} · ${esc(lbl)}: ${hexs(v)}  ${id==='2055'?'('+(p.modes[n]||'unknown mode '+n)+')':fake.sc?esc(fmtScaled(fake)):'= '+n}`); }
-    else { ans[id]=null; xout(`– 22 ${id.slice(0,2)} ${id.slice(2)} · ${esc(lbl)}: ${r&&r.p?nrc(r.p):r&&r.pending?'busy':'no reply'}`); }
+    else { ans[id]=null; if(r&&r.p&&r.p[0]===0x7F) nrcs.push(r.p[2]); xout(`– 22 ${id.slice(0,2)} ${id.slice(2)} · ${esc(lbl)}: ${r&&r.p?nrc(r.p):r&&r.pending?'busy':'no reply'}`); }
   }
   const dpfIds=['242C','2443','2481','24A9'].filter(id=>ans[id]!=null).length;
-  const dpfV = dpfIds>=2 ? '<span class="ok">this engine has a DPF and the engine module reports it</span> — press “Watch engine DPF values”.'
-    : dpfIds===0 ? '<span class="chg">the engine module doesn’t know the DPF identifiers.</span> Most likely this engine has <b>no DPF</b> (K9K 282 · 106 hp · Euro 4, only an oxidation catalyst). A Nissan dealer can confirm it from the VIN.'
-    : '<span class="chg">only some DPF identifiers answered</span> — this ECU version may use other identifiers; try the identifier sweep 2400–24FF.';
-  xout(`\n<b>Verdict:</b> <span class="ok">this adapter can talk to the ${p.brand} engine module directly</span>${multi===false?' (long replies arrive incomplete)':''}.\nDPF: ${dpfV}`);
+  const no22 = !dpfIds && nrcs.length && nrcs.every(c=>c===0x11);          // the ECU has no service 22 at all
+  let dpfV;
+  if(dpfIds>=2) dpfV='<span class="ok">this engine has a DPF and the engine module reports it</span> — press “Watch engine DPF values”.';
+  else if(no22) dpfV='<span class="chg">not known yet.</span> This engine module doesn’t use service 22 at all: it is an older KWP2000 unit (Euro 4 era) that gives its live data in “21 xx” blocks instead, so the DPF identifiers above simply don’t apply to it. The blocks it answers are listed below — the DPF values, if there is a DPF, are inside them.';
+  else if(!dpfIds) dpfV='<span class="chg">the engine module knows service 22 but not the DPF identifiers</span> — most likely this engine has <b>no DPF</b> (K9K 282 · 106 hp · Euro 4, only an oxidation catalyst).';
+  else dpfV='<span class="chg">only some DPF identifiers answered</span> — this ECU version may use other identifiers; try the identifier sweep 2400–24FF.';
+  if(no22){
+    xout(`\n<b>Live-data blocks (21 01 – 21 FF)</b>`);
+    const box=document.createElement('div'); $('xout').appendChild(box);
+    const f=await sweepRange(0x21,0x01,0xFF,box); box.remove();
+    xout(f.length ? f.map(x=>`<span class="ok">✓</span> 21 ${hx(x.did)} · ${x.val.length} bytes${x.partial?' <span class="no">(incomplete)</span>':''}: <span class="code" style="color:var(--text)">${hexs(x.val)}</span>`).join('\n')
+      : '<span class="no">✗</span> No 21 block answered.');
+    $('sweep').innerHTML=sweepTable(f.length?`${f.length} blocks from Check adapter — “Watch these” reads them every 10 s.`:''); $('btnWatchFound').disabled=!f.length;
+  }
+  xout(`\n<b>Verdict:</b> <span class="ok">this adapter can talk to the ${p.brand} engine module directly</span>${multi===false?' (long replies arrive incomplete)':''}.\nDPF: ${dpfV}${no22?'\n\nPress “Copy report for Claude” and paste it in the chat — ideally once with the engine off and once at idle, warm.':''}`);
 }
 
 async function readModuleFaults(a){
@@ -888,7 +914,13 @@ async function readModuleFaults(a){
   if(r&&r.p&&r.p[0]===0x59){ const out=[]; for(let i=3;i+3<r.p.length;i+=4) out.push({c:r.p.slice(i,i+3).map(hx).join(''),s:r.p[i+3],uds:1}); return {codes:out,partial:r.partial}; }
   const r2=await uds(a,[0x18,0x02,0xFF,0xFF]);            // E-series (KWP2000) fault read
   if(r2&&r2.p&&r2.p[0]===0x58){ const out=[]; for(let i=2;i+2<r2.p.length;i+=3) out.push({c:hx(r2.p[i])+hx(r2.p[i+1]),s:r2.p[i+2]}); return {codes:out,partial:r2.partial}; }
-  const bad=r2&&r2.p?r2:r; return {err: bad&&bad.p ? nrc(bad.p) : bad&&bad.pending ? 'busy — scan again' : 'no reply to fault read'};
+  let bad=r2&&r2.p?r2:r;
+  if(P().addr==='std'){
+    const r3=await uds(a,[0x17,0xFF,0x00]);                 // KWP2000 read status of DTCs (Nissan / Renault)
+    if(r3&&r3.p&&r3.p[0]===0x57){ const out=[]; for(let i=2;i+2<r3.p.length;i+=3) out.push({c:hx(r3.p[i])+hx(r3.p[i+1]),s:r3.p[i+2]}); return {codes:out,partial:r3.partial}; }
+    if(r3&&r3.p) bad=r3;
+  }
+  return {err: bad&&bad.p ? nrc(bad.p) : bad&&bad.pending ? 'busy — scan again' : 'no reply to fault read'};
 }
 async function scanModules(){
   const mods=car().mods;
@@ -956,8 +988,8 @@ function setNum(w,num){
 }
 async function readValue(w){
   const r=await uds(P().ecu,w.req);
-  if(r&&r.p&&(r.p[0]===0x6C||r.p[0]===0x62)&&!r.partial){
-    const v=r.p.slice(r.p[0]===0x6C?2:3), num=v.length&&v.length<=4?v.reduce((n,b)=>n*256+b,0):null;
+  if(r&&r.p&&(r.p[0]===0x6C||r.p[0]===0x62||r.p[0]===0x61)&&!r.partial){
+    const v=r.p.slice(r.p[0]===0x62?3:2), num=v.length&&v.length<=4?v.reduce((n,b)=>n*256+b,0):null;
     w.changed = !!w.val && hexs(w.val)!==hexs(v);
     setNum(w,num); w.val=v; w.err=null; w.ts=Date.now();
   } else { w.err = r&&r.p&&r.p[0]===0x7F ? nrc(r.p) : r&&r.p ? 'incomplete reply' : r&&r.pending ? 'busy' : 'no reply'; w.changed=false; }
@@ -1084,25 +1116,31 @@ function updateRegen(){
 
 // ---------- Identifier sweep ----------
 let found=[];
+const fid=f=>f.svc===0x21?'21 '+hx(f.did):'22 '+hx(f.did>>8)+' '+hx(f.did&255);
 function sweepTable(prog){
-  return (prog?`<div class="meta" style="margin-top:8px">${prog}</div>`:'')+(found.length?`<table class="xt"><thead><tr><th>Identifier</th><th>Bytes</th><th>Raw</th><th>Text</th></tr></thead><tbody>${found.map(f=>`<tr><td class="code">22 ${hx(f.did>>8)} ${hx(f.did&255)}</td><td>${f.val.length}</td><td class="code" style="color:var(--text)">${hexs(f.val.slice(0,16))}${f.val.length>16?' …':''}</td><td>${esc(asc(f.val.slice(0,24)))}</td></tr>`).join('')}</tbody></table>`:'');
+  return (prog?`<div class="meta" style="margin-top:8px">${prog}</div>`:'')+(found.length?`<table class="xt"><thead><tr><th>Identifier</th><th>Bytes</th><th>Raw</th><th>Text</th></tr></thead><tbody>${found.map(f=>`<tr><td class="code">${fid(f)}</td><td>${f.val.length}</td><td class="code" style="color:var(--text)">${hexs(f.val.slice(0,16))}${f.val.length>16?' …':''}</td><td>${esc(asc(f.val.slice(0,24)))}</td></tr>`).join('')}</tbody></table>`:'');
+}
+// Reads a range of identifiers from the engine module: service 21 (1-byte local ids, older KWP2000 ECUs) or 22 (2-byte)
+async function sweepRange(svc,a,b,el){
+  found=[]; let refused=0; const name=d=>fid({svc,did:d});
+  for(let d=a; d<=b && elm; d++){
+    if((d-a)%8===0) el.innerHTML=sweepTable(`Reading ${name(d)} · ${d-a+1}/${b-a+1} · ${found.length} found`);
+    const r=await uds(P().ecu, svc===0x21?[0x21,d]:[0x22,d>>8,d&255]);
+    if(r&&r.p&&r.p[0]===svc+0x40) found.push({svc,did:d,val:r.p.slice(svc===0x21?2:3),partial:r.partial});
+    else if(r&&r.p&&r.p[0]===0x7F&&r.p[2]===0x11) refused++;
+    if(refused>=3&&!found.length){ el.innerHTML=sweepTable(`The engine module doesn’t support “${hx(svc)}” reads${P().addr==='bmw'?' (typical for E-series / N47 — use the DPF panel instead)':''}.`); return found; }
+  }
+  el.innerHTML=sweepTable(`${found.length} identifier${found.length===1?'':'s'} answered in ${name(a)} – ${name(b)}.`);
+  return found;
 }
 async function sweep(){
-  const a=parseInt($('swFrom').value,16), b=parseInt($('swTo').value,16), el=$('sweep');
-  if(isNaN(a)||isNaN(b)||b<a||b>0xFFFF) return xout('<span class="no">Enter a hex range like 4000 to 40FF.</span>');
+  const f=$('swFrom').value.trim(), t=$('swTo').value.trim(), a=parseInt(f,16), b=parseInt(t,16), svc=f.length<=2&&t.length<=2?0x21:0x22;
+  if(isNaN(a)||isNaN(b)||b<a||b>0xFFFF) return xout('<span class="no">Enter a hex range: 01 to FF (service 21) or 4000 to 40FF (service 22).</span>');
   if(b-a>1023) return xout('<span class="no">Max 1024 identifiers per sweep.</span>');
-  found=[]; let refused=0;
-  for(let d=a; d<=b && elm; d++){
-    if((d-a)%8===0) el.innerHTML=sweepTable(`Reading 22 ${hx(d>>8)} ${hx(d&255)} · ${d-a+1}/${b-a+1} · ${found.length} found`);
-    const r=await uds(P().ecu,[0x22,d>>8,d&255]);
-    if(r&&r.p&&r.p[0]===0x62) found.push({did:d,val:r.p.slice(3)});
-    else if(r&&r.p&&r.p[0]===0x7F&&r.p[2]===0x11) refused++;
-    if(refused>=3&&!found.length){ el.innerHTML=sweepTable(`The engine module doesn’t support “22” reads${P().addr==='bmw'?' (typical for E-series / N47 — use the DPF panel instead)':''}.`); return; }
-  }
-  el.innerHTML=sweepTable(`${found.length} identifier${found.length===1?'':'s'} answered in ${hx(a>>8)}${hx(a&255)}–${hx(b>>8)}${hx(b&255)}.`);
+  await sweepRange(svc,a,b,$('sweep'));
 }
 $('btnWatchFound').onclick=()=>{
-  bmw.mode='sweep'; bmw.list=found.map(f=>({label:'22 '+hx(f.did>>8)+' '+hx(f.did&255),req:[0x22,f.did>>8,f.did&255],val:f.val,num:f.val.length<=4?f.val.reduce((n,b)=>n*256+b,0):null}));
+  bmw.mode='sweep'; bmw.list=found.map(f=>({label:fid(f),req:f.svc===0x21?[0x21,f.did]:[0x22,f.did>>8,f.did&255],val:f.val,num:f.val.length<=4?f.val.reduce((n,b)=>n*256+b,0):null}));
   renderWatch(); if(!watching) setWatching(true); $('dpfBmw').scrollIntoView({behavior:'smooth',block:'center'});
 };
 
